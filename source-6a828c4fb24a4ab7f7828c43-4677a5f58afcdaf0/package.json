@@ -1,0 +1,40 @@
+{
+  "name": "repo",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "db:generate": "drizzle-kit generate"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://x-access-token:eyJ0eXAiOiJKV1QiLCJraWQiOiJwRFpsK3MrTmZBTVBCeExqdXlka0dYK2JYV01xbFprc1U1RW1DUE1mQXVnIiwiYWxnIjoiSFMyNTYifQ.eyJzY29wZSI6InJlcG86N2IzYzRlYzItMTQxMS00NjkyLWE2NjgtMzkyZTIxYzVhNzVhOndyaXRlIiwicmVwb19zbHVnIjoiYmxvZ2dlcmFiaGkxMnovYW1hemluZy1kdWNrYW5vby0yZjUyZWYiLCJleHAiOjE3ODY5NDM2MDMsImlhdCI6MTc4Njk0MDAwM30.Tj4-R_IDnmI9Pzg6Mximzql9EQzgWxgall7gOuvDWoU@hgit.services-prod.nsvcs.net/bloggerabhi12z/amazing-duckanoo-2f52ef.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@netlify/database": "^1.1.0",
+    "@netlify/functions": "^5.3.0",
+    "@tailwindcss/vite": "^4.3.3",
+    "clsx": "^2.1.1",
+    "date-fns": "^4.4.0",
+    "drizzle-orm": "^1.0.0-beta.22",
+    "lucide-react": "^1.31.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "tailwindcss": "^4.3.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.2.0",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.4",
+    "@vitejs/plugin-react": "^6.0.5",
+    "drizzle-kit": "^1.0.0-beta.22",
+    "typescript": "^7.0.2",
+    "vite": "^8.2.1"
+  }
+}
