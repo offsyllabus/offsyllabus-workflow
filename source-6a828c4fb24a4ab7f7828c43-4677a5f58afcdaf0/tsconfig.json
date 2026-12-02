@@ -18,11 +18,17 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
-    "jsx": "react-jsx"
+    "jsx": "react-jsx",
+    "types": [
+      "node",
+      "vite/client"
+    ],
+    "allowImportingTsExtensions": true
   },
   "include": [
     "src",
     "db",
-    "netlify/functions"
+    "netlify/functions",
+    "cloudflare"
   ]
 }
