@@ -16,7 +16,7 @@ export async function entriesApi(req:Request,db:Database,path:string):Promise<Re
    return reply((await db.prepare(select+" ORDER BY work_date DESC, updated_at DESC").all()).results);
  }
  let data:Record<string,unknown>={};
- if(method==="POST"||method==="PUT"){try{const x=await req.json();if(!x||typeof x!=="object"||Array.isArray(x))return error("Invalid body");data=x as Record<string,unknown>}catch{return error("Invalid JSON")}}
+ if((method==="POST"&&!match?.[2])||method==="PUT"){try{const x=await req.json();if(!x||typeof x!=="object"||Array.isArray(x))return error("Invalid body");data=x as Record<string,unknown>}catch{return error("Invalid JSON")}}
  if(path==="/api/entries"&&method==="POST"){
    const {kind,author,date,title,content}=data;
    if((kind!=="report"&&kind!=="note")||(author!=="Abhishek"&&author!=="Amay")||!isDateOnly(date)||!valid(title,250)||!valid(content,20000))return error("Invalid entry");
