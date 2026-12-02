@@ -1,445 +1,76 @@
-import React, { useState, useEffect, useCallback } from "react";
-import { isHttpUrl } from "./utils/workspace";
-import { Navbar } from "./components/Navbar";
-import { Sidebar } from "./components/Sidebar";
-import { DashboardView } from "./components/DashboardView";
-import { ResourcesView } from "./components/ResourcesView";
-import { UpcomingView } from "./components/UpcomingView";
-import { TeamTasksView } from "./components/TeamTasksView";
-import { TeamView } from "./components/TeamView";
-import { AddResourceModal } from "./components/AddResourceModal";
-import { ResourceDetailDrawer } from "./components/ResourceDetailDrawer";
-import { UniversalSearchModal } from "./components/UniversalSearchModal";
-import {
-  Resource,
-  TaskItem,
-  UpcomingItem,
-  ActivityItem,
-  CustomCategory,
-  ActiveNavSection
-} from "./types";
-import {
-  fetchResources,
-  createResource,
-  updateResource,
-  deleteResource,
-  openResource,
-  toggleFavorite,
-  togglePinned,
-  fetchTasks,
-  createTask,
-  updateTask,
-  deleteTask,
-  fetchUpcoming,
-  createUpcoming,
-  fetchActivities,
-  fetchCustomCategories
-} from "./services/api";
-
-export const App: React.FC = () => {
-  const [currentUser, setCurrentUser] = useState("Abhishek");
-  const [activeSection, setActiveSection] = useState<ActiveNavSection>("dashboard");
-
-  // Data state
-  const [resources, setResources] = useState<Resource[]>([]);
-  const [tasks, setTasks] = useState<TaskItem[]>([]);
-  const [upcoming, setUpcoming] = useState<UpcomingItem[]>([]);
-  const [activities, setActivities] = useState<ActivityItem[]>([]);
-  const [customCategories, setCustomCategories] = useState<CustomCategory[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-
-  // Modals & Drawers state
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [editingResource, setEditingResource] = useState<Resource | null>(null);
-  const [selectedResource, setSelectedResource] = useState<Resource | null>(null);
-  const [isSearchModalOpen, setIsSearchModalOpen] = useState(false);
-
-  // Toast feedback
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
-  };
-
-  // Load all initial data
-  const loadAllData = useCallback(async () => {
-    try {
-      setIsLoading(true);
-      setLoadError("");
-      const [resList, taskList, upcomingList, actList, catList] = await Promise.all([
-        fetchResources(),
-        fetchTasks(),
-        fetchUpcoming(),
-        fetchActivities(),
-        fetchCustomCategories(),
-      ]);
-
-      setResources(resList);
-      setTasks(taskList);
-      setUpcoming(upcomingList);
-      setActivities(actList);
-      setCustomCategories(catList);
-    } catch (err) {
-      console.error("Error loading application data:", err);
-      setLoadError("Could not refresh workspace data. Previous data has been kept. Try refreshing again.");
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadAllData();
-  }, [loadAllData]);
-
-  // Global Keyboard shortcuts (⌘K for search, N for new resource, Esc for close)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setIsSearchModalOpen((prev) => !prev);
-      } else if (e.key === "Escape") {
-        setIsAddModalOpen(false);
-        setSelectedResource(null);
-        setIsSearchModalOpen(false);
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
-
-  // Action: Open Resource link in new tab and record usage timestamp
-  const handleOpenResource = async (resource: Resource) => {
-    // 1. Open destination URL in a new browser tab
-    if (!isHttpUrl(resource.url)) { showToast("Invalid resource URL"); return; }
-    window.open(resource.url, "_blank", "noopener,noreferrer");
-
-    // 2. Optimistic local update
-    const now = new Date().toISOString();
-    setResources((prev) =>
-      prev.map((r) =>
-        r.id === resource.id
-          ? { ...r, openedCount: (r.openedCount || 0) + 1, lastOpenedAt: now }
-          : r
-      )
-    );
-
-    // 3. Log activity locally
-    setActivities((prev) => [
-      {
-        id: Date.now(),
-        action: "opened",
-        resourceId: resource.id,
-        resourceName: resource.name,
-        userName: currentUser,
-        details: `Opened link`,
-        createdAt: now,
-      },
-      ...prev,
-    ]);
-
-    // 4. Record to backend API
-    try {
-      await openResource(resource.id, currentUser);
-    } catch (err) {
-      console.warn("Could not sync open event to server:", err);
-    }
-  };
-
-  // Action: Save Resource (Create or Update)
-  const handleSaveResource = async (data: Partial<Resource>) => {
-    if (editingResource) {
-      const updated = await updateResource(editingResource.id, data);
-      setResources((prev) =>
-        prev.map((r) => (r.id === editingResource.id ? updated : r))
-      );
-      if (selectedResource?.id === editingResource.id) {
-        setSelectedResource(updated);
-      }
-      showToast(`Updated "${updated.name}"`);
-    } else {
-      const created = await createResource(data);
-      setResources((prev) => [created, ...prev]);
-      showToast(`Added "${created.name}" to resources`);
-    }
-    setEditingResource(null);
-    loadAllData();
-  };
-
-  // Action: Delete Resource
-  const handleDeleteResource = async (id: number) => {
-    try {
-      await deleteResource(id);
-      setResources((prev) => prev.filter((r) => r.id !== id));
-      if (selectedResource?.id === id) setSelectedResource(null);
-      showToast("Resource deleted");
-    } catch (err: any) {
-      showToast(err.message || "Failed to delete resource");
-    }
-  };
-
-  // Action: Toggle Favorite ⭐
-  const handleToggleFavorite = async (id: number) => {
-    // Optimistic toggle
-    setResources((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, isFavorite: !r.isFavorite } : r))
-    );
-    try {
-      const updated = await toggleFavorite(id);
-      setResources((prev) =>
-        prev.map((r) => (r.id === id ? updated : r))
-      );
-      if (selectedResource?.id === id) {
-        setSelectedResource(updated);
-      }
-    } catch (err) {
-      // rollback
-      loadAllData();
-    }
-  };
-
-  // Action: Toggle Pinned to Quick Access 📌
-  const handleTogglePinned = async (id: number) => {
-    setResources((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, isPinned: !r.isPinned } : r))
-    );
-    try {
-      const updated = await togglePinned(id);
-      setResources((prev) =>
-        prev.map((r) => (r.id === id ? updated : r))
-      );
-      if (selectedResource?.id === id) {
-        setSelectedResource(updated);
-      }
-      showToast(updated.isPinned ? "Pinned to Quick Access" : "Unpinned from Quick Access");
-    } catch (err) {
-      loadAllData();
-    }
-  };
-
-  // Action: Toggle Task status
-  const handleToggleTaskStatus = async (taskId: number, newStatus: "todo" | "in_progress" | "completed") => {
-    setTasks((prev) =>
-      prev.map((t) => (t.id === taskId ? { ...t, status: newStatus } : t))
-    );
-    try {
-      await updateTask(taskId, { status: newStatus });
-    } catch {
-      loadAllData();
-    }
-  };
-
-  // Action: Add Task
-  const handleAddTask = async (taskData: Partial<TaskItem>) => {
-    const created = await createTask(taskData);
-    setTasks((prev) => [created, ...prev]);
-    showToast("New task created");
-  };
-
-  // Action: Add Upcoming Date
-  const handleAddUpcoming = async (itemData: Partial<UpcomingItem>) => {
-    const created = await createUpcoming(itemData);
-    setUpcoming((prev) => [...prev, created]);
-    showToast("Important date added to timeline");
-  };
-
-  // Helper to map department / category sections from sidebar
-  const getCategoryFilterForSection = (sec: ActiveNavSection): string | undefined => {
-    switch (sec) {
-      case "crm": return "CRM";
-      case "courses": return "Courses";
-      case "scholarships": return "Scholarships";
-      case "programs": return "Programs";
-      case "quests": return "Quests";
-      case "social_media": return "Social Media";
-      case "content": return "Content";
-      case "influencers": return "Influencers";
-      case "leads": return "CRM";
-      case "website": return "Website";
-      case "marketing": return "Marketing";
-      case "suppliers": return "Suppliers";
-      default: return undefined;
-    }
-  };
-
-  const currentCategoryFilter = getCategoryFilterForSection(activeSection);
-
-  return (
-    <div className="flex flex-col h-screen overflow-hidden bg-slate-950 text-slate-100 selection:bg-indigo-500 selection:text-white">
-      {/* Top Navbar */}
-      <Navbar
-        currentUser={currentUser}
-        onSelectUser={setCurrentUser}
-        onOpenAddModal={() => {
-          setEditingResource(null);
-          setIsAddModalOpen(true);
-        }}
-        onOpenSearchModal={() => setIsSearchModalOpen(true)}
-        onRefresh={loadAllData}
-        isRefreshing={isLoading}
-        totalResourcesCount={resources.length}
-      />
-
-      {/* Main App Layout: Sidebar + View Content */}
-      <div className="flex flex-1 overflow-hidden">
-        {/* Sidebar Navigation */}
-        <Sidebar
-          activeSection={activeSection}
-          onSelectSection={setActiveSection}
-          favoritesCount={resources.filter((r) => r.isFavorite).length}
-          totalResourcesCount={resources.length}
-          upcomingCount={upcoming.length}
-        />
-
-        {/* Dynamic Workspace Main View */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-          <div className="max-w-7xl mx-auto">
-            {loadError && <div role="alert" className="mb-4 rounded-xl border border-rose-500/40 p-3 text-rose-300">{loadError} <button className="underline" onClick={loadAllData}>Retry</button></div>}
-            {isLoading && <p role="status" className="mb-3 text-xs text-slate-400">Refreshing workspace…</p>}
-            {/* 1. Dashboard View */}
-            {activeSection === "dashboard" && (
-              <DashboardView
-                currentUser={currentUser}
-                resources={resources}
-                tasks={tasks}
-                upcoming={upcoming}
-                activities={activities}
-                onOpenResource={handleOpenResource}
-                onSelectResource={setSelectedResource}
-                onToggleTask={handleToggleTaskStatus}
-                onOpenAddResource={() => {
-                  setEditingResource(null);
-                  setIsAddModalOpen(true);
-                }}
-                onNavigateToSection={setActiveSection}
-              />
-            )}
-
-            {/* 2. All Resources & Category/Workspace Views */}
-            {(activeSection === "resources" ||
-              activeSection === "favorites" ||
-              activeSection === "recently_used" ||
-              Boolean(currentCategoryFilter)) && (
-              <ResourcesView
-                resources={
-                  activeSection === "favorites"
-                    ? resources.filter((r) => r.isFavorite)
-                    : activeSection === "recently_used"
-                    ? resources
-                        .filter((r) => r.lastOpenedAt)
-                        .sort(
-                          (a, b) =>
-                            new Date(b.lastOpenedAt!).getTime() -
-                            new Date(a.lastOpenedAt!).getTime()
-                        )
-                    : resources
-                }
-                onOpenResource={handleOpenResource}
-                onSelectResource={setSelectedResource}
-                onToggleFavorite={handleToggleFavorite}
-                onTogglePinned={handleTogglePinned}
-                onEditResource={(res) => {
-                  setEditingResource(res);
-                  setIsAddModalOpen(true);
-                }}
-                onDeleteResource={handleDeleteResource}
-                onOpenAddModal={() => {
-                  setEditingResource(null);
-                  setIsAddModalOpen(true);
-                }}
-                initialCategory={currentCategoryFilter}
-              />
-            )}
-
-            {/* 3. Upcoming Dates & Deadlines View */}
-            {activeSection === "upcoming" && (
-              <UpcomingView
-                upcoming={upcoming}
-                resources={resources}
-                onAddUpcoming={handleAddUpcoming}
-                onOpenResource={handleOpenResource}
-              />
-            )}
-
-            {/* 4. Team Tasks View */}
-            {activeSection === "tasks" && (
-              <TeamTasksView
-                currentUser={currentUser}
-                tasks={tasks}
-                resources={resources}
-                onAddTask={handleAddTask}
-                onUpdateTask={async (id, data) => {
-                  const updated = await updateTask(id, data);
-                  setTasks(prev => prev.map(t => t.id === id ? updated : t));
-                }}
-                onDeleteTask={async (id) => {
-                  await deleteTask(id);
-                  setTasks(prev => prev.filter(t => t.id !== id));
-                }}
-              />
-            )}
-
-            {/* 5. Team Directory View */}
-            {activeSection === "team" && (
-              <TeamView
-                resources={resources}
-                tasks={tasks}
-                upcoming={upcoming}
-                onOpenResource={handleOpenResource}
-                onSelectResource={setSelectedResource}
-              />
-            )}
-          </div>
-        </main>
-      </div>
-
-      {/* ──────────────────────────────
-          MODALS & SLIDEOVERS
-      ────────────────────────────── */}
-      {/* Add / Edit Resource Modal */}
-      <AddResourceModal
-        isOpen={isAddModalOpen}
-        onClose={() => {
-          setIsAddModalOpen(false);
-          setEditingResource(null);
-        }}
-        onSave={handleSaveResource}
-        editingResource={editingResource}
-        customCategories={customCategories.map((c) => c.name)}
-        currentUser={currentUser}
-      />
-
-      {/* Resource Detail Slideover Drawer */}
-      <ResourceDetailDrawer
-        resource={selectedResource}
-        onClose={() => setSelectedResource(null)}
-        onOpenLink={handleOpenResource}
-        onEdit={(res) => {
-          setEditingResource(res);
-          setIsAddModalOpen(true);
-        }}
-        onDelete={handleDeleteResource}
-        onToggleFavorite={handleToggleFavorite}
-        onTogglePinned={handleTogglePinned}
-      />
-
-      {/* Universal Search Modal (⌘K) */}
-      <UniversalSearchModal
-        isOpen={isSearchModalOpen}
-        onClose={() => setIsSearchModalOpen(false)}
-        onSelectResource={setSelectedResource}
-        onOpenResourceLink={handleOpenResource}
-      />
-
-      {/* Toast Notification Banner */}
-      {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-2xl bg-indigo-600 text-white text-xs font-semibold shadow-2xl border border-indigo-400/40 animate-fade-in flex items-center gap-2">
-          <span>✨</span>
-          <span>{toastMessage}</span>
-        </div>
-      )}
-    </div>
-  );
-};
+import React,{useEffect,useState,useCallback} from "react";
+import {LayoutDashboard,Link2,CalendarDays,CheckSquare,ClipboardList,NotebookPen,Users,Search,Plus,RefreshCw,ExternalLink,Pencil,Trash2,Copy,Check,Star,X} from "lucide-react";
+import type {Resource,TaskItem,UpcomingItem} from "./types";
+import type {Entry,Profile} from "./types/entries";
+import {request,getEntries} from "./services/workspaceOs";
+import {isHttpUrl,localDay,matchesDue} from "./utils/workspace";
+import "./workspace-os.css";
+type Page="workspace"|"links"|"tasks"|"dates"|"updates"|"notes"|"team";
+type Kind="link"|"task"|"date"|"report"|"note";
+type Editor={kind:Kind;id?:string|number;values:Record<string,string>};
+const navigation=[["workspace","Workspace",LayoutDashboard],["links","Links & resources",Link2],["tasks","Tasks",CheckSquare],["dates","Important dates",CalendarDays],["updates","Work updates",ClipboardList],["notes","Notes / data",NotebookPen],["team","Team",Users]] as const;
+const states={todo:"To do",in_progress:"In progress",completed:"Completed"};
+const pri={low:1,medium:2,high:3,urgent:4};
+const people=["Abhishek","Amay"];
+const day=()=>localDay();
+const lines=(s:string)=>s.split("\n").map(x=>x.trim()).filter(Boolean);
+const textMatch=(q:string,...v:unknown[])=>v.map(x=>String(x??"")).join(" ").toLowerCase().includes(q.toLowerCase());
+function dateLabel(d:string){if(!d)return "No date";if(d===day())return "Today";const dt=new Date(d+"T00:00:00");return Number.isNaN(dt.getTime())?d:dt.toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}
+const btn="os-btn";const primary="os-btn os-primary";
+export function App(){
+ const [profile,setProfile]=useState<Profile>(()=>{try{return localStorage.getItem("os-profile")==="Amay"?"Amay":"Abhishek"}catch{return "Abhishek"}});
+ const founder=profile==="Amay";
+ const [page,setPage]=useState<Page>("workspace"),[q,setQ]=useState(""),[filter,setFilter]=useState("all"),[owner,setOwner]=useState(profile==="Amay"?"all":"mine"),[reportDate,setReportDate]=useState(day);
+ const [resources,setResources]=useState<Resource[]>([]),[tasks,setTasks]=useState<TaskItem[]>([]),[dates,setDates]=useState<UpcomingItem[]>([]),[entries,setEntries]=useState<Entry[]>([]);
+ const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState(""),[editor,setEditor]=useState<Editor|null>(null),[copied,setCopied]=useState("");
+ const refresh=useCallback(async()=>{
+   setLoading(true);setError("");
+   const rs=await Promise.allSettled([request<Resource[]>("resources"),request<TaskItem[]>("tasks"),request<UpcomingItem[]>("upcoming"),getEntries()] as const);
+   if(rs[0].status==="fulfilled")setResources(rs[0].value);
+   if(rs[1].status==="fulfilled")setTasks(rs[1].value);
+   if(rs[2].status==="fulfilled")setDates(rs[2].value);
+   if(rs[3].status==="fulfilled")setEntries(rs[3].value);
+   const errors=rs.filter(r=>r.status==="rejected");if(errors.length){const first=errors[0];setError("Some workspace data could not load. Existing data has been kept in this view. "+(first.status==="rejected"&&first.reason instanceof Error?first.reason.message:"Retry refresh."));}
+   setLoading(false);
+ },[]);
+ useEffect(()=>{void refresh()},[refresh]);
+ const switchProfile=(p:Profile)=>{setProfile(p);setPage("workspace");setOwner(p==="Amay"?"all":"mine");setQ("");setEditor(null);try{localStorage.setItem("os-profile",p)}catch{}};
+ const go=(p:Page)=>{setPage(p);setQ("");setFilter("all");setMessage("")};
+ const mutate=async(action:()=>Promise<unknown>,close=false)=>{if(busy)return;setBusy(true);setMessage("");setError("");try{await action();if(close)setEditor(null);setMessage("Saved to workspace");await refresh()}catch(e){setError(e instanceof Error?e.message:"Save failed")}finally{setBusy(false)}};
+ const remove=(path:string)=>{if(window.confirm("Delete this item? This cannot be undone."))void mutate(()=>request(path,"DELETE"),true)};
+ const newEditor=(kind:Kind)=>{const values:Record<string,string>=kind==="task"?{title:"",assignee:founder?"Abhishek":profile,priority:"medium",status:"todo",dueDate:day(),resourceId:""}:kind==="link"?{name:"",url:"",category:"General",description:""}:kind==="date"?{title:"",date:day(),description:"",person:profile,linkUrl:""}:kind==="report"?{title:"Today's work update",date:reportDate,content:""}:{title:"",content:""};setEditor({kind,values})};
+ const edit=(kind:Kind,r:Record<string,unknown>)=>{setEditor({kind,id:r.id as string|number,values:Object.fromEntries(Object.entries(r).map(([k,v])=>[k,String(v??"")]))})};
+ const field=(key:string,label:string,type="text",required=false)=> <label>{label}<input type={type} required={required} value={editor?.values[key]??""} onChange={e=>setEditor(x=>x?{...x,values:{...x.values,[key]:e.target.value}}:x)}/></label>;
+ const select=(key:string,label:string,opts:[string,string][])=> <label>{label}<select value={editor?.values[key]??""} onChange={e=>setEditor(x=>x?{...x,values:{...x.values,[key]:e.target.value}}:x)}>{opts.map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></label>;
+ const area=(key:string,label:string,required=false)=> <label>{label}<textarea rows={5} required={required} value={editor?.values[key]??""} onChange={e=>setEditor(x=>x?{...x,values:{...x.values,[key]:e.target.value}}:x)}/></label>;
+ const save=(e:React.FormEvent)=>{e.preventDefault();if(!editor)return;const {kind,id,values:v}=editor;let path="",data:Record<string,unknown>;
+   if(kind==="link"){if(!isHttpUrl(v.url)){setError("Use a valid HTTP or HTTPS link.");return}path="resources";data={name:v.name,url:v.url,category:v.category||"General",description:v.description||"",...(id===undefined?{personResponsible:profile}: {})}}
+   else if(kind==="task"){path="tasks";data={title:v.title,assignee:v.assignee,priority:v.priority,status:v.status,dueDate:v.dueDate,resourceId:v.resourceId?Number(v.resourceId):null}}
+   else if(kind==="date"){path="upcoming";data={title:v.title,date:v.date,description:v.description||"",person:v.person||profile,linkUrl:v.linkUrl||""}}
+   else {path="entries";data={kind,author:profile,date:kind==="report"?v.date:day(),title:v.title,content:v.content}}
+   void mutate(()=>request(path+(id!==undefined?"/"+id:""),id!==undefined?"PUT":"POST",data),true);
+ };
+ const copy=async(r:Entry)=>{const s=r.title+" — "+r.date+"\n\n"+lines(r.content).map((l,i)=>(i+1)+". "+l).join("\n");try{await navigator.clipboard.writeText(s);setMessage("Work update copied")}catch{setCopied(s)}};
+ const reports=entries.filter(e=>e.kind==="report"),notes=entries.filter(e=>e.kind==="note");
+ const visibleTasks=tasks.filter(t=>textMatch(q,t.title,t.assignee,t.category,t.priority)&&(owner==="all"||t.assignee===profile)&&(filter==="all"||(["today","overdue","undated"].includes(filter)?matchesDue(t,filter,day()):t.status===filter))).sort((a,b)=>Number(a.status==="completed")-Number(b.status==="completed")|| (pri[b.priority]||0)-(pri[a.priority]||0)||String(a.dueDate||"9999").localeCompare(String(b.dueDate||"9999")));
+ const filteredLinks=resources.filter(r=>textMatch(q,r.name,r.description,r.category,r.url)).sort((a,b)=>Number(b.isPinned)-Number(a.isPinned)||Number(b.isFavorite)-Number(a.isFavorite)||a.name.localeCompare(b.name));
+ const filteredDates=dates.filter(d=>textMatch(q,d.title,d.description,d.date,d.person)&&(page!=="workspace"||d.date>=day())).sort((a,b)=>a.date.localeCompare(b.date));
+ const todayReports=reports.filter(r=>r.date===reportDate&&(!founder||r.status!=="draft")&&textMatch(q,r.title,r.author,r.content));
+ const pending=reports.filter(r=>r.status==="submitted").length,open=tasks.filter(t=>t.status!=="completed"&&(founder||t.assignee===profile)).length;
+ const currentReport=reports.find(r=>r.date===reportDate&&r.author==="Abhishek");
+ const panel=(title:string,sub:string,Icon:typeof LayoutDashboard,action:React.ReactNode,content:React.ReactNode,cls="")=><section className={"os-panel "+cls}><header className="os-panel-head"><span className="os-tile"><Icon size={21}/></span><div className="os-grow"><h2>{title}</h2><p>{sub}</p></div>{action}</header>{content}</section>;
+ const add=(kind:Kind,label:string)=><button disabled={busy||loading} className={primary} onClick={()=>newEditor(kind)}><Plus size={15}/>{label}</button>;
+ const empty=(label:string)=><p className="os-empty">{loading?"Loading workspace…":label}</p>;
+ const editButton=(kind:Kind,r:unknown)=><button className="os-icon" title="Edit" aria-label="Edit item" disabled={busy} onClick={()=>edit(kind,r as Record<string,unknown>)}><Pencil size={15}/></button>;
+ const linkPanel=panel("Quick links","Sheets, Drive and useful tools",Link2,add("link","Add link"),<>{filteredLinks.slice(0,page==="workspace"?6:undefined).map(r=><div className="os-row" key={r.id}><span className="os-link-icon"><Link2 size={17}/></span><div className="os-grow">{isHttpUrl(r.url)?<a href={r.url} target="_blank" rel="noopener noreferrer">{r.name}</a>:<span>{r.name} (invalid link)</span>}<small>{r.category}{r.description?" · "+r.description:""}</small></div><button className={"os-icon "+(r.isFavorite?"os-gold":"")} title="Toggle favorite" aria-label="Toggle favorite" disabled={busy} onClick={()=>void mutate(()=>request("resources/"+r.id+"/toggle-favorite","POST"))}><Star size={16} fill={r.isFavorite?"currentColor":"none"}/></button>{editButton("link",r)}{isHttpUrl(r.url)&&<a className="os-icon" href={r.url} target="_blank" rel="noopener noreferrer" aria-label={"Open "+r.name}><ExternalLink size={16}/></a>}</div>)}{!filteredLinks.length&&empty("Save your first useful link.")}{page==="workspace"&&<button className="os-more" onClick={()=>go("links")}>All links →</button>}</>);
+ const datesPanel=panel("Important dates","Reviews, deadlines and milestones",CalendarDays,add("date","Add date"),<>{filteredDates.slice(0,page==="workspace"?5:undefined).map(d=><div className="os-row" key={d.id}><span className="os-date-dot"/><div className="os-grow"><strong>{d.title}</strong><small>{d.description||d.person}</small></div><span className={"os-pill "+(d.date===day()?"pink":"")}>{dateLabel(d.date)}</span>{editButton("date",d)}</div>)}{!filteredDates.length&&empty("No upcoming dates.")}{page==="workspace"&&<button className="os-more" onClick={()=>go("dates")}>All dates →</button>}</>);
+ const tasksPanel=panel("Tasks","Plan daily work and track priorities",CheckSquare,add("task",founder?"Assign task":"New task"),<><div className="os-filters"><select aria-label="Task owner" value={owner} onChange={e=>setOwner(e.target.value)}><option value="mine">My tasks</option><option value="all">All team tasks</option></select><select aria-label="Task filter" value={filter} onChange={e=>setFilter(e.target.value)}>{[["all","All statuses"],["today","Due today"],["overdue","Overdue"],["undated","No deadline"],["todo","To do"],["in_progress","In progress"],["completed","Completed"]].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></div><div className="os-progress"><span>{visibleTasks.filter(t=>t.status==="completed").length} / {visibleTasks.length} complete</span><progress value={visibleTasks.filter(t=>t.status==="completed").length} max={visibleTasks.length||1}/></div>{visibleTasks.slice(0,page==="workspace"?5:undefined).map(t=><div className="os-row" key={t.id}><input aria-label={"Complete "+t.title} type="checkbox" checked={t.status==="completed"} disabled={busy} onChange={e=>void mutate(()=>request("tasks/"+t.id,"PUT",{status:e.target.checked?"completed":"todo"}))}/><div className="os-grow"><div className={t.status==="completed"?"os-done":""}>{t.title}</div><small>{t.assignee} · {dateLabel(t.dueDate)} {matchesDue(t,"overdue",day())?" · Overdue":""}</small>{resources.find(r=>r.id===t.resourceId&&isHttpUrl(r.url))&&<a className="os-small-link" href={resources.find(r=>r.id===t.resourceId)?.url} target="_blank" rel="noopener noreferrer">Open linked resource ↗</a>}<div className="os-task-meta"><span className={"os-pill "+t.priority}>{t.priority}</span><select aria-label={"Status for "+t.title} disabled={busy} value={t.status} onChange={e=>void mutate(()=>request("tasks/"+t.id,"PUT",{status:e.target.value}))}>{Object.entries(states).map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></div></div>{editButton("task",t)}</div>)}{!visibleTasks.length&&empty("No tasks match these filters.")}{page==="workspace"&&<button className="os-more" onClick={()=>go("tasks")}>All tasks →</button>}</>);
+ const updatePanel=panel(founder?"Employee work updates":"Today's work update",founder?"Review submitted daily work":"Record what you completed",ClipboardList,!founder&&!currentReport?add("report","Write update"):null,<><div className="os-filters"><input aria-label="Work update date" type="date" value={reportDate} onChange={e=>setReportDate(e.target.value)}/><span className="os-muted">{founder?pending+" awaiting review":"Daily work log"}</span></div>{todayReports.map(r=><div className="os-report" key={r.id}><div className="os-row"><strong className="os-grow">{r.author}</strong><span className={"os-pill "+(r.status==="draft"?"":"green")}>{r.status}</span></div><ol>{lines(r.content).map((l,i)=><li key={i}><Check size={17}/><span>{l}</span></li>)}</ol><div className="os-filters"><button className={btn} onClick={()=>void copy(r)}><Copy size={14}/>Copy update</button>{!founder&&<button disabled={busy} className={btn} onClick={()=>edit("report",r)}>Edit</button>}{!founder&&r.status==="draft"&&<button disabled={busy} className={primary} onClick={()=>void mutate(()=>request("entries/"+r.id+"/submit","POST"))}>Submit to Amay</button>}{founder&&r.status==="submitted"&&<button disabled={busy} className={primary} onClick={()=>void mutate(()=>request("entries/"+r.id+"/review","POST"))}>Mark reviewed</button>}</div></div>)}{!todayReports.length&&empty(founder?"No submitted update for this date.":"Write your first daily update for this date.")}{page==="workspace"&&<button className="os-more" onClick={()=>go("updates")}>Work update history →</button>}{page==="updates"&&<div className="os-history">{reports.filter(r=>!founder||r.status!=="draft").map(r=><button className={btn} key={r.id} onClick={()=>setReportDate(r.date)}>{r.date} · {r.status}</button>)}</div>}</>,"os-report-panel");
+ const notePanel=panel("Notes / data","Shared information and announcements",NotebookPen,add("note","Add note"),<>{notes.filter(n=>textMatch(q,n.title,n.content,n.author)).slice(0,page==="workspace"?4:undefined).map(n=><article className="os-note" key={n.id}><div className="os-row"><strong className="os-grow">{n.title}</strong>{editButton("note",n)}</div><p>{n.content}</p><small>{n.author} · {dateLabel(n.date)}</small></article>)}{!notes.length&&empty("Add notes, useful data or an announcement.")}{page==="workspace"&&<button className="os-more" onClick={()=>go("notes")}>All notes →</button>}</>);
+ const teamPanel=panel("Team","Two workspace profiles",Users,null,<>{people.map(n=><div className="os-row" key={n}><span className="os-avatar">{n.slice(0,2).toUpperCase()}</span><div className="os-grow"><strong>{n}</strong><small>{n==="Amay"?"Founder":"Employee"} · {tasks.filter(t=>t.assignee===n&&t.status!=="completed").length} open tasks</small></div><button className={btn} onClick={()=>switchProfile(n as Profile)}>Switch view</button></div>)}<p className="os-notice">Profiles organize the shared workspace; they are not authenticated accounts. Do not store passwords or confidential data here.</p></>);
+ const title=page==="workspace"?(founder?"Founder workspace":"Employee workspace"):navigation.find(n=>n[0]===page)?.[1];
+ return <div className="os-shell"><aside className="os-sidebar"><div className="os-brand"><img src="/offsyllabus-logo.svg" alt="OffSyllabus"/><span>WORKSPACE OS</span></div><nav>{navigation.map(([id,label,Icon])=><button key={id} title={label} aria-current={page===id?"page":undefined} className={page===id?"active":""} onClick={()=>go(id)}><Icon size={19}/><span>{label}</span></button>)}</nav><div className="os-profile"><span className="os-avatar">{founder?"AM":"AZ"}</span><div><strong>{profile}</strong><small>{founder?"Founder":"Employee"}</small></div></div></aside><main className="os-main"><header className="os-top"><div><h1>{title}</h1><p>{founder?"Review progress, assign work and stay organized.":"Organize links, updates, dates and daily work in one place."}</p></div><div className="os-top-actions"><div className="os-switch" aria-label="Workspace profile"><button className={!founder?"active":""} onClick={()=>switchProfile("Abhishek")}>Employee</button><button className={founder?"active":""} onClick={()=>switchProfile("Amay")}>Founder</button></div><button className={btn} disabled={loading||busy} onClick={()=>void refresh()} aria-label="Refresh workspace"><RefreshCw size={16}/></button></div></header><div className="os-search"><Search size={18}/><input aria-label="Search workspace" placeholder="Search tasks, links, notes and dates…" value={q} onChange={e=>setQ(e.target.value)}/></div>{error&&<div role="alert" className="os-alert">{error} <button className={btn} onClick={()=>void refresh()}>Retry</button></div>}{message&&<div role="status" className="os-notice">{message}</div>}{loading&&<p className="os-muted" role="status">Refreshing workspace…</p>}{page==="workspace"?<><div className="os-metrics">{[["Total links",resources.length,Link2],["Open tasks",open,CheckSquare],["Upcoming dates",dates.filter(d=>d.date>=day()).length,CalendarDays],[founder?"Pending reviews":"Work updates",founder?pending:reports.length,ClipboardList]].map(([label,num,Icon],i)=>{const MetricIcon=Icon as typeof Link2;return <div className={"os-metric m"+i} key={String(label)}><span className="os-tile"><MetricIcon size={22}/></span><div><small>{String(label)}</small><strong>{loading?"—":String(num)}</strong></div></div>})}</div><div className="os-grid">{updatePanel}{linkPanel}{datesPanel}{tasksPanel}{notePanel}</div></>:<div className="os-single">{({links:linkPanel,tasks:tasksPanel,dates:datesPanel,updates:updatePanel,notes:notePanel,team:teamPanel})[page]}</div>}</main>
+ {editor&&<div className="os-overlay"><form className="os-modal" onSubmit={save}><header className="os-panel-head"><h2 className="os-grow">{editor.id!==undefined?"Edit":"New"} {editor.kind==="report"?"work update":editor.kind}</h2><button type="button" className="os-icon" aria-label="Close" disabled={busy} onClick={()=>setEditor(null)}><X/></button></header>{error&&<p className="os-alert">{error}</p>}{editor.kind==="link"?<>{field("name","Link name","text",true)}{field("url","URL","url",true)}{field("category","Category")}{area("description","Description")}</>:editor.kind==="task"?<>{field("title","Task title","text",true)}{select("assignee","Assignee",[...new Set([...people,editor.values.assignee||profile])].map(n=>[n,n]))}{select("priority","Priority",Object.keys(pri).map(n=>[n,n]))}{select("status","Status",Object.entries(states))}{field("dueDate","Due date","date")}{select("resourceId","Linked resource",[["","None"],...resources.map(r=>[String(r.id),r.name] as [string,string])])}</>:editor.kind==="date"?<>{field("title","Event title","text",true)}{field("date","Date","date",true)}{field("person","Person responsible")}{field("linkUrl","Optional link","url")}{area("description","Details")}</>:<>{field("title","Title","text",true)}{editor.kind==="report"&&editor.id===undefined&&field("date","Work date","date",true)}{area("content",editor.kind==="report"?"Completed work — one item per line":"Note / data",true)}</>}<div className="os-modal-actions">{editor.id!==undefined&&<button type="button" className="os-btn os-danger" disabled={busy} onClick={()=>remove(({link:"resources",task:"tasks",date:"upcoming",report:"entries",note:"entries"})[editor.kind]+"/"+editor.id)}><Trash2 size={15}/>Delete</button>}<button type="button" className={btn} disabled={busy} onClick={()=>setEditor(null)}>Cancel</button><button className={primary} type="submit" disabled={busy}>{busy?"Saving…":editor.kind==="report"?"Save draft":"Save"}</button></div></form></div>}
+ {copied&&<div className="os-overlay"><section className="os-modal"><h2>Copy work update</h2><textarea readOnly rows={9} value={copied} autoFocus onFocus={e=>e.target.select()}/><button className={btn} onClick={()=>setCopied("")}>Close</button></section></div>}
+ </div>
+}

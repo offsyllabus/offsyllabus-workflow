@@ -1,4 +1,5 @@
 import {isHttpUrl,isDateOnly,taskPatch} from "../src/utils/workspace.ts";
+import {entriesApi} from "./entries.ts";
 
 type Value = string | number | null;
 type Row = Record<string, any>;
@@ -98,6 +99,7 @@ async function api(req:Request,env:Env):Promise<Response>{
   const db=env.DB;
   try{
     const s=store(db,await schema(db));
+    if(path==="/api/entries"||path.startsWith("/api/entries/"))return entriesApi(req,db,path);
     if(path==="/api/health"&&method==="GET")return json({status:"ok",database:"d1",schema:"compatible"});
     const log=async(action:string,r:Row,userName:string,details:string)=>{await s.insert("activities",{action,resourceId:r.id,resourceName:r.name,userName,details,createdAt:now()})};
     if(path==="/api/resources"){
@@ -168,6 +170,10 @@ async function api(req:Request,env:Env):Promise<Response>{
       }
     }
     const upcoming=path.match(/^\/api\/upcoming\/(\d+)$/);
+    if(upcoming&&method==="PUT"){
+      const data=await body(req);if(!text(data.title)||!isDateOnly(data.date)||(data.linkUrl&&!isHttpUrl(data.linkUrl)))return bad("Title, valid date and valid link are required");
+      const row=await s.update("upcoming_events",Number(upcoming[1]),{title:text(data.title),date:data.date,person:text(data.person),linkUrl:text(data.linkUrl),description:text(data.description)});return row?json(row):bad("Date not found",404);
+    }
     if(upcoming&&method==="DELETE"){await s.remove("upcoming_events",Number(upcoming[1]));return json({success:true})}
     if(path==="/api/activities"&&method==="GET")return json(await s.list("activities","ORDER BY "+s.col("activities","createdAt")+" DESC LIMIT 20"));
     if(path==="/api/categories"){
