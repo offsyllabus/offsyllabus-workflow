@@ -1,5 +1,7 @@
 name: Validate workspace
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -20,3 +22,4 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+      - run: node tests/cloudflare-config-smoke.mjs
