@@ -2,6 +2,7 @@ import type { Config, Context } from "@netlify/functions";
 import { db } from "../../db/index.js";
 import { resources, tasks, upcomingEvents, activities, customCategories } from "../../db/schema.js";
 import { eq, desc, asc, like, ilike, or, and, sql } from "drizzle-orm";
+import { isHttpUrl, taskPatch, isDateOnly } from "../../src/utils/workspace.js";
 
 // Initial seed data for OffSyllabus team
 const DEFAULT_RESOURCES = [
@@ -353,9 +354,8 @@ export default async (req: Request, context: Context) => {
   // Set CORS headers
   const headers = {
     "Content-Type": "application/json",
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Cache-Control": "no-store",
+    "X-Robots-Tag": "noindex",
   };
 
   if (method === "OPTIONS") {
@@ -363,7 +363,8 @@ export default async (req: Request, context: Context) => {
   }
 
   try {
-    await ensureSeeded();
+    // Demo seeding is opt-in, never automatic for a live workspace.
+    if (process.env.WORKSPACE_DEMO_SEED === 'true') await ensureSeeded();
 
     // Health check
     if (pathname === "/api/health" || pathname === "/api/health/") {
@@ -373,24 +374,9 @@ export default async (req: Request, context: Context) => {
       });
     }
 
-    // Force seed / reset
-    if (pathname === "/api/seed" && method === "POST") {
-      try {
-        await db.delete(resources);
-        await db.delete(tasks);
-        await db.delete(upcomingEvents);
-        await db.delete(activities);
-        for (const res of DEFAULT_RESOURCES) await db.insert(resources).values(res);
-        for (const t of DEFAULT_TASKS) await db.insert(tasks).values(t);
-        for (const u of DEFAULT_UPCOMING) await db.insert(upcomingEvents).values(u);
-        for (const a of DEFAULT_ACTIVITIES) await db.insert(activities).values(a);
-        return new Response(JSON.stringify({ success: true, message: "Database re-seeded successfully" }), {
-          status: 200,
-          headers,
-        });
-      } catch (e: any) {
-        return new Response(JSON.stringify({ success: false, error: e.message }), { status: 500, headers });
-      }
+    // Destructive resets are intentionally disabled.
+    if (pathname === "/api/seed" || pathname === "/api/seed/") {
+      return new Response(JSON.stringify({ error: "Workspace reset is disabled" }), { status: 410, headers });
     }
 
     // -------------------------------------------------------------
@@ -467,8 +453,8 @@ export default async (req: Request, context: Context) => {
 
       if (method === "POST") {
         const body = await req.json();
-        if (!body.name || !body.url) {
-          return new Response(JSON.stringify({ error: "Resource Name and URL are required" }), {
+        if (typeof body.name !== "string" || !body.name.trim() || !isHttpUrl(body.url)) {
+          return new Response(JSON.stringify({ error: "Resource name and a valid HTTP(S) URL are required" }), {
             status: 400,
             headers,
           });
@@ -608,6 +594,9 @@ export default async (req: Request, context: Context) => {
 
         if (method === "PUT") {
           const body = await req.json();
+          if ((body.name !== undefined && (typeof body.name !== "string" || !body.name.trim())) || (body.url !== undefined && !isHttpUrl(body.url))) {
+            return new Response(JSON.stringify({ error: "Invalid resource name or URL" }), { status: 400, headers });
+          }
           const [updated] = await db.update(resources)
             .set({
               name: body.name,
@@ -625,6 +614,7 @@ export default async (req: Request, context: Context) => {
             .where(eq(resources.id, id))
             .returning();
 
+          if (!updated) return new Response(JSON.stringify({ error: "Resource not found" }), { status: 404, headers });
           await db.insert(activities).values({
             action: "updated",
             resourceId: id,
@@ -715,15 +705,9 @@ export default async (req: Request, context: Context) => {
 
       if (method === "POST") {
         const body = await req.json();
-        const [newTask] = await db.insert(tasks).values({
-          title: body.title,
-          category: body.category || "General",
-          status: body.status || "todo",
-          priority: body.priority || "medium",
-          dueDate: body.dueDate || "",
-          assignee: body.assignee || "Abhishek",
-          resourceId: body.resourceId || null,
-        }).returning();
+        const patch = taskPatch(body, true);
+        if (!patch) return new Response(JSON.stringify({ error: "Invalid task details" }), { status: 400, headers });
+        const [newTask] = await db.insert(tasks).values({ ...patch, title: patch.title! }).returning();
 
         return new Response(JSON.stringify(newTask), { status: 201, headers });
       }
@@ -734,7 +718,10 @@ export default async (req: Request, context: Context) => {
       const id = parseInt(taskMatch[1], 10);
       if (method === "PUT") {
         const body = await req.json();
-        const [updated] = await db.update(tasks).set(body).where(eq(tasks.id, id)).returning();
+        const patch = taskPatch(body);
+        if (!patch) return new Response(JSON.stringify({ error: "Invalid task details" }), { status: 400, headers });
+        const [updated] = await db.update(tasks).set(patch).where(eq(tasks.id, id)).returning();
+        if (!updated) return new Response(JSON.stringify({ error: "Task not found" }), { status: 404, headers });
         return new Response(JSON.stringify(updated), { status: 200, headers });
       }
       if (method === "DELETE") {
@@ -754,6 +741,9 @@ export default async (req: Request, context: Context) => {
 
       if (method === "POST") {
         const body = await req.json();
+        if (typeof body.title !== "string" || !body.title.trim() || !isDateOnly(body.date) || (body.linkUrl && !isHttpUrl(body.linkUrl))) {
+          return new Response(JSON.stringify({ error: "A title, valid date and HTTP(S) link (if supplied) are required" }), { status: 400, headers });
+        }
         const [newEvent] = await db.insert(upcomingEvents).values({
           title: body.title,
           type: body.type || "general",
@@ -814,7 +804,7 @@ export default async (req: Request, context: Context) => {
 
   } catch (error: any) {
     console.error("API error:", error);
-    return new Response(JSON.stringify({ error: error.message || "Internal server error" }), {
+    return new Response(JSON.stringify({ error: "Internal server error" }), {
       status: 500,
       headers,
     });

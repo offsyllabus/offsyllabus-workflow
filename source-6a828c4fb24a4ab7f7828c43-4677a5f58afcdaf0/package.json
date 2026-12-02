@@ -7,11 +7,13 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "typecheck": "tsc --noEmit"
   },
   "repository": {
     "type": "git",
-    "url": "https://x-access-token:eyJ0eXAiOiJKV1QiLCJraWQiOiJwRFpsK3MrTmZBTVBCeExqdXlka0dYK2JYV01xbFprc1U1RW1DUE1mQXVnIiwiYWxnIjoiSFMyNTYifQ.eyJzY29wZSI6InJlcG86N2IzYzRlYzItMTQxMS00NjkyLWE2NjgtMzkyZTIxYzVhNzVhOndyaXRlIiwicmVwb19zbHVnIjoiYmxvZ2dlcmFiaGkxMnovYW1hemluZy1kdWNrYW5vby0yZjUyZWYiLCJleHAiOjE3ODY5NDM2MDMsImlhdCI6MTc4Njk0MDAwM30.Tj4-R_IDnmI9Pzg6Mximzql9EQzgWxgall7gOuvDWoU@hgit.services-prod.nsvcs.net/bloggerabhi12z/amazing-duckanoo-2f52ef.git"
+    "url": "https://github.com/offsyllabus/offsyllabus-workflow.git"
   },
   "keywords": [],
   "author": "",

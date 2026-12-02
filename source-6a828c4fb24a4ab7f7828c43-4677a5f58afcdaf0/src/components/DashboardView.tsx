@@ -181,7 +181,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </span>
               <div>
                 <h2 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-                  Today's Work
+                  Pending Work
                 </h2>
                 <p className="text-[11px] text-slate-400">
                   Tasks and action items that need attention
@@ -236,7 +236,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {pendingTasks.length === 0 && (
               <div className="text-center py-6 text-slate-400 text-xs">
                 <CheckCircle2 className="w-6 h-6 text-emerald-400 mx-auto mb-1.5 opacity-80" />
-                <span>All caught up! No pending tasks for today.</span>
+                <span>All caught up! No pending tasks.</span>
               </div>
             )}
           </div>

@@ -1,0 +1,22 @@
+name: Validate workspace
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: source-6a828c4fb24a4ab7f7828c43-4677a5f58afcdaf0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build

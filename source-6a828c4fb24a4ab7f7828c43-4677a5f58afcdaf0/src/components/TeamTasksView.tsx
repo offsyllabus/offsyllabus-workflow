@@ -1,239 +1,98 @@
 import React, { useState } from "react";
-import {
-  CheckSquare,
-  Plus,
-  CheckCircle2,
-  Circle,
-  Clock,
-  User,
-  Flame,
-  Trash2,
-  AlertCircle
-} from "lucide-react";
-import { TaskItem, Resource } from "../types";
+import { Plus, Pencil, Trash2, ExternalLink } from "lucide-react";
+import type { TaskItem, Resource } from "../types";
 import { TEAM_MEMBERS, PROJECTS_LIST } from "../utils/helpers";
-
-interface TeamTasksViewProps {
+import { isHttpUrl, localDay, matchesDue, taskSummary } from "../utils/workspace";
+interface Props {
+  currentUser: string;
   tasks: TaskItem[];
   resources: Resource[];
   onAddTask: (task: Partial<TaskItem>) => Promise<void>;
   onUpdateTask: (id: number, task: Partial<TaskItem>) => Promise<void>;
   onDeleteTask: (id: number) => Promise<void>;
 }
-
-export const TeamTasksView: React.FC<TeamTasksViewProps> = ({
-  tasks,
-  resources,
-  onAddTask,
-  onUpdateTask,
-  onDeleteTask,
-}) => {
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [title, setTitle] = useState("");
-  const [category, setCategory] = useState("Scholarships");
-  const [priority, setPriority] = useState<TaskItem["priority"]>("medium");
-  const [assignee, setAssignee] = useState("Abhishek");
-  const [dueDate, setDueDate] = useState("");
-  const [filterAssignee, setFilterAssignee] = useState("all");
-  const [filterStatus, setFilterStatus] = useState<"all" | "todo" | "completed">("all");
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) return;
-    await onAddTask({
-      title: title.trim(),
-      category,
-      priority,
-      assignee,
-      dueDate,
-      status: "todo",
-    });
-    setTitle("");
-    setDueDate("");
-    setShowAddForm(false);
+const field = "rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-slate-200 min-w-0";
+const button = "rounded-xl bg-slate-800 hover:bg-slate-700 px-3 py-2 text-sm disabled:opacity-50";
+const statuses: TaskItem["status"][] = ["todo","in_progress","completed"];
+const statusLabel = {todo:"To do",in_progress:"In progress",completed:"Completed"};
+const priorities: TaskItem["priority"][] = ["low","medium","high","urgent"];
+const blank = (assignee: string): Partial<TaskItem> => ({title:"",category:"General",priority:"medium",assignee,dueDate:localDay(),status:"todo",resourceId:null});
+export const TeamTasksView: React.FC<Props> = ({currentUser,tasks,resources,onAddTask,onUpdateTask,onDeleteTask}) => {
+  const [owner,setOwner] = useState("all");
+  const [status,setStatus] = useState("all");
+  const [due,setDue] = useState("all");
+  const [search,setSearch] = useState("");
+  const [form,setForm] = useState<Partial<TaskItem> | null>(null);
+  const [editing,setEditing] = useState<number | null>(null);
+  const [busy,setBusy] = useState(false);
+  const [message,setMessage] = useState("");
+  const [report,setReport] = useState("");
+  const today = localDay();
+  const people = [...new Set([...TEAM_MEMBERS.map(m => m.name),currentUser,...tasks.map(t => t.assignee)].filter(Boolean))];
+  const categories = [...new Set(["General",...PROJECTS_LIST,...tasks.map(t => t.category)].filter(Boolean))];
+  const visible = tasks.filter(t => (owner === "all" || t.assignee === (owner === "mine" ? currentUser : owner)) && (status === "all" || t.status === status) && matchesDue(t,due,today) && [t.title,t.category,t.assignee].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
+  const done = visible.filter(t => t.status === "completed").length;
+  const run = async (action: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true); setMessage("");
+    try { await action(); } catch(e) { setMessage(e instanceof Error ? e.message : "Could not save changes. Try again."); }
+    finally { setBusy(false); }
   };
-
-  const filteredTasks = tasks.filter((t) => {
-    if (filterAssignee !== "all" && t.assignee.toLowerCase() !== filterAssignee.toLowerCase()) return false;
-    if (filterStatus === "todo" && t.status === "completed") return false;
-    if (filterStatus === "completed" && t.status !== "completed") return false;
-    return true;
-  });
-
-  return (
-    <div className="space-y-6 animate-fade-in pb-12">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-800/80">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
-              TEAM ACTION ITEMS
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-            Team Tasks & Focus
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            Manage todos connected to scholarship outreach, course syllabus, marketing launches & operations.
-          </p>
-        </div>
-
-        <button
-          onClick={() => setShowAddForm(!showAddForm)}
-          className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold shadow-lg shadow-indigo-600/25 transition-all hover:scale-[1.02]"
-        >
-          <Plus className="w-4 h-4" />
-          <span>+ Add Task</span>
-        </button>
-      </div>
-
-      {/* Add Task Form */}
-      {showAddForm && (
-        <form onSubmit={handleSubmit} className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-4 animate-scale-in">
-          <h3 className="text-sm font-bold text-white">Create New Team Task</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input
-              type="text"
-              required
-              placeholder="Task Title (e.g. Add 30 scholarships to database)"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs outline-none focus:border-indigo-500"
-            />
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs outline-none"
-            >
-              {PROJECTS_LIST.map((p) => (
-                <option key={p} value={p}>{p}</option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <select
-              value={assignee}
-              onChange={(e) => setAssignee(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs outline-none"
-            >
-              {TEAM_MEMBERS.map((m) => (
-                <option key={m.name} value={m.name}>{m.avatar} {m.name}</option>
-              ))}
-            </select>
-            <select
-              value={priority}
-              onChange={(e: any) => setPriority(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs outline-none"
-            >
-              <option value="low">Low Priority</option>
-              <option value="medium">Medium Priority</option>
-              <option value="high">High Priority</option>
-              <option value="urgent">Urgent</option>
-            </select>
-            <input
-              type="date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-              className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs outline-none"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setShowAddForm(false)}
-              className="px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold"
-            >
-              Save Task
-            </button>
-          </div>
-        </form>
-      )}
-
-      {/* Task Filters */}
-      <div className="flex flex-wrap items-center gap-2 p-3 rounded-2xl bg-slate-900/60 border border-slate-800/80">
-        <select
-          value={filterAssignee}
-          onChange={(e) => setFilterAssignee(e.target.value)}
-          className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-200 text-xs font-medium outline-none"
-        >
-          <option value="all">All Assignees</option>
-          {TEAM_MEMBERS.map((m) => (
-            <option key={m.name} value={m.name}>{m.name}</option>
-          ))}
-        </select>
-
-        <select
-          value={filterStatus}
-          onChange={(e: any) => setFilterStatus(e.target.value)}
-          className="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-200 text-xs font-medium outline-none"
-        >
-          <option value="all">All Statuses</option>
-          <option value="todo">Pending Only</option>
-          <option value="completed">Completed Only</option>
-        </select>
-      </div>
-
-      {/* Task List */}
-      <div className="space-y-2.5">
-        {filteredTasks.map((task) => {
-          const isDone = task.status === "completed";
-          return (
-            <div
-              key={task.id}
-              className={`flex items-center justify-between p-3.5 rounded-2xl border transition-all text-xs ${
-                isDone
-                  ? "bg-slate-950/30 border-slate-800/40 opacity-70"
-                  : "bg-slate-900/70 border-slate-800/80 hover:border-slate-700"
-              }`}
-            >
-              <div className="flex items-center gap-3 min-w-0 flex-1">
-                <button
-                  onClick={() => onUpdateTask(task.id, { status: isDone ? "todo" : "completed" })}
-                  className="text-slate-400 hover:text-emerald-400 transition-colors shrink-0"
-                >
-                  {isDone ? (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                  ) : (
-                    <Circle className="w-5 h-5 text-slate-500" />
-                  )}
-                </button>
-                <div className="min-w-0">
-                  <span className={`font-medium block truncate ${isDone ? "line-through text-slate-400" : "text-slate-200"}`}>
-                    {task.title}
-                  </span>
-                  <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-400">
-                    <span>{task.category}</span>
-                    {task.dueDate && <span>· Due {task.dueDate}</span>}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2.5 shrink-0 ml-3">
-                {task.priority === "urgent" && (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30 flex items-center gap-1">
-                    <Flame className="w-3 h-3" /> Urgent
-                  </span>
-                )}
-                <span className="text-[11px] text-slate-300 flex items-center gap-1 bg-slate-800/80 px-2 py-0.5 rounded-md">
-                  <User className="w-3 h-3 text-indigo-400" />
-                  {task.assignee}
-                </span>
-                <button
-                  onClick={() => onDeleteTask(task.id)}
-                  className="p-1 rounded text-slate-500 hover:text-rose-400 transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+  const patch = (value: Partial<TaskItem>) => setForm(prev => prev ? {...prev,...value} : prev);
+  const openEdit = (t: TaskItem) => { setEditing(t.id); const {title,category,priority,assignee,dueDate,status,resourceId} = t; setForm({title,category,priority,assignee,dueDate,status,resourceId:resourceId ?? null}); };
+  const save = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form?.title?.trim()) return;
+    const data = {...form,title:form.title.trim()};
+    void run(async () => { if (editing === null) await onAddTask(data); else await onUpdateTask(editing,data); setForm(null); });
+  };
+  const copyReport = async () => {
+    const value = taskSummary(visible,today+" | "+(owner === "mine" ? currentUser : owner === "all" ? "All assignees" : owner)+" | "+due+" | "+status);
+    setReport(value);
+    try { await navigator.clipboard.writeText(value); setMessage("Task summary copied."); }
+    catch { setMessage("Select and copy the summary below."); }
+  };
+  return <section className="space-y-5 pb-12">
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+      <div><h1 className="text-2xl font-extrabold text-white">Team Tasks & Focus</h1><p className="text-sm text-slate-400">Plan work, track deadlines and share progress.</p></div>
+      <button className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold" disabled={busy} onClick={() => {setEditing(null);setForm(blank(currentUser));}}><Plus className="inline w-4 h-4 mr-1"/>Add task</button>
+    </header>
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {[["Open",tasks.filter(t=>t.status!=="completed").length],["Due today",tasks.filter(t=>matchesDue(t,"today",today)&&t.status!=="completed").length],["Overdue",tasks.filter(t=>matchesDue(t,"overdue",today)).length],["Completed",tasks.filter(t=>t.status==="completed").length]].map(([label,n]) => <div key={label} className="rounded-xl border border-slate-800 bg-slate-900 p-3"><p className="text-xs text-slate-400">{label}</p><p className="text-2xl font-semibold">{n}</p></div>)}
     </div>
-  );
+    {message && <p role="status" className="text-sm text-amber-300">{message}</p>}
+    {form && <form onSubmit={save} className="rounded-2xl border border-slate-800 bg-slate-900 p-4 space-y-3">
+      <h2 className="font-semibold">{editing === null ? "New task" : "Edit task"}</h2>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <label className="grid gap-1 text-xs">Task title<input required maxLength={500} className={field} value={form.title ?? ""} onChange={e=>patch({title:e.target.value})}/></label>
+        <label className="grid gap-1 text-xs">Project<select className={field} value={form.category} onChange={e=>patch({category:e.target.value})}>{categories.map(c=><option key={c}>{c}</option>)}</select></label>
+        <label className="grid gap-1 text-xs">Assignee<select className={field} value={form.assignee} onChange={e=>patch({assignee:e.target.value})}>{people.map(n=><option key={n}>{n}</option>)}</select></label>
+        <label className="grid gap-1 text-xs">Priority<select className={field} value={form.priority} onChange={e=>patch({priority:e.target.value as TaskItem["priority"]})}>{priorities.map(n=><option key={n}>{n}</option>)}</select></label>
+        <label className="grid gap-1 text-xs">Due date<input className={field} type="date" value={form.dueDate ?? ""} onChange={e=>patch({dueDate:e.target.value})}/></label>
+        <label className="grid gap-1 text-xs">Status<select className={field} value={form.status} onChange={e=>patch({status:e.target.value as TaskItem["status"]})}>{statuses.map(n=><option key={n} value={n}>{statusLabel[n]}</option>)}</select></label>
+        <label className="grid gap-1 text-xs sm:col-span-2">Linked resource<select className={field} value={form.resourceId ?? ""} onChange={e=>patch({resourceId:e.target.value ? Number(e.target.value) : null})}><option value="">None</option>{form.resourceId && !resources.some(r=>r.id===form.resourceId) && <option value={form.resourceId}>Unavailable resource</option>}{resources.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+      </div>
+      <div className="flex gap-2 justify-end"><button type="button" className={button} disabled={busy} onClick={()=>setForm(null)}>Cancel</button><button className="rounded-xl bg-indigo-600 px-4 py-2 text-sm disabled:opacity-50" disabled={busy} type="submit">{busy?"Saving…":"Save task"}</button></div>
+    </form>}
+    <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-3 space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <input aria-label="Search tasks" placeholder="Search tasks…" className={field+" flex-1"} value={search} onChange={e=>setSearch(e.target.value)}/>
+        <select aria-label="Assignee filter" className={field} value={owner} onChange={e=>setOwner(e.target.value)}><option value="all">All assignees</option><option value="mine">My tasks ({currentUser})</option>{people.map(n=><option key={n}>{n}</option>)}</select>
+        <select aria-label="Status filter" className={field} value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option>{statuses.map(n=><option key={n} value={n}>{statusLabel[n]}</option>)}</select>
+        <select aria-label="Deadline filter" className={field} value={due} onChange={e=>setDue(e.target.value)}><option value="all">All dates</option><option value="today">Today</option><option value="overdue">Overdue</option><option value="undated">No due date</option></select>
+      </div>
+      <div className="flex flex-wrap items-center gap-3"><span className="text-sm text-slate-400">{done} of {visible.length} completed</span><progress aria-label="Task completion" className="flex-1 min-w-20 accent-indigo-500" max={visible.length || 1} value={done}/><button className={button} onClick={()=>void copyReport()}>Copy work summary</button></div>
+      {report && <label className="grid gap-1 text-xs">Current task status report<textarea readOnly rows={7} className={field} value={report}/><button className={button} onClick={()=>setReport("")}>Close summary</button></label>}
+    </div>
+    {visible.length===0 && <p className="text-sm text-slate-400 p-5 text-center">No tasks match these filters.</p>}
+    <div className="space-y-2">{visible.map(t=>{
+      const resource=resources.find(r=>r.id===t.resourceId);
+      return <article key={t.id} className="rounded-xl border border-slate-800 bg-slate-900 p-3 flex flex-wrap items-center gap-3">
+        <div className="flex-1 min-w-40"><h3 className={"font-medium break-words "+(t.status==="completed"?"line-through text-slate-400":"text-slate-100")}>{t.title}</h3><p className="text-xs text-slate-400">{t.assignee} · {t.category} · {t.priority} priority {t.dueDate && " · Due "+t.dueDate}</p>{matchesDue(t,"overdue",today)&&<span className="text-xs text-rose-300">Overdue</span>}{resource && isHttpUrl(resource.url)&&<a href={resource.url} target="_blank" rel="noopener noreferrer" className="block text-xs text-indigo-300 underline break-all"><ExternalLink className="inline w-3 h-3 mr-1"/>{resource.name}</a>}</div>
+        <select aria-label={"Status for "+t.title} className={field} disabled={busy} value={t.status} onChange={e=>{const value=e.target.value as TaskItem["status"];void run(()=>onUpdateTask(t.id,{status:value}));}}>{statuses.map(n=><option key={n} value={n}>{statusLabel[n]}</option>)}</select>
+        <button className={button} disabled={busy} aria-label={"Edit "+t.title} onClick={()=>openEdit(t)}><Pencil className="w-4 h-4"/></button>
+        <button className={button+" text-rose-300"} disabled={busy} aria-label={"Delete "+t.title} onClick={()=>{if(confirm("Delete this task?"))void run(()=>onDeleteTask(t.id));}}><Trash2 className="w-4 h-4"/></button>
+      </article>;
+    })}</div>
+  </section>;
 };

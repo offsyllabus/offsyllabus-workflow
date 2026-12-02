@@ -58,3 +58,7 @@ A streamlined bookmark manager and team workspace built specifically for the **O
 
 3. **Open browser**:
    Navigate to `http://localhost:8889`
+
+## Workspace maintenance update
+
+Task search, assignee/date/status filters, editing, linked resources, three status options, completion progress and a copyable current task-status summary use existing tables. A refresh replaces destructive reset; demo seeding is disabled by default (only opt in on a disposable demo via WORKSPACE_DEMO_SEED=true). This is not an authentication change; do not store confidential data in a publicly reachable instance. No schema migration or new dependencies. Run `npm ci`, `npm test`, `npm run typecheck`, and `npm run build` in the application directory. Reports summarize current task status, not historical completion dates.

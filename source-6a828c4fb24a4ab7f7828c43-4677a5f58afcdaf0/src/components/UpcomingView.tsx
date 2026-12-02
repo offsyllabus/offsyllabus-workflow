@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { isHttpUrl } from "../utils/workspace";
 import {
   Calendar as CalendarIcon,
   Plus,
@@ -37,11 +38,15 @@ export const UpcomingView: React.FC<UpcomingViewProps> = ({
   const [person, setPerson] = useState("Abhishek");
   const [linkUrl, setLinkUrl] = useState("");
   const [description, setDescription] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title || !date) return;
-    await onAddUpcoming({
+    if (saving) return;
+    setSaving(true); setError("");
+    try { await onAddUpcoming({
       title: title.trim(),
       date,
       type,
@@ -53,6 +58,9 @@ export const UpcomingView: React.FC<UpcomingViewProps> = ({
     setDate("");
     setDescription("");
     setShowAddForm(false);
+    setLinkUrl("");
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to save milestone"); }
+    finally { setSaving(false); }
   };
 
   const getTypeIcon = (t: string) => {
@@ -94,6 +102,7 @@ export const UpcomingView: React.FC<UpcomingViewProps> = ({
         </button>
       </div>
 
+      {error && <p role="alert" className="text-rose-300">{error}</p>}
       {/* Add Date Form */}
       {showAddForm && (
         <form onSubmit={handleSubmit} className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-4 animate-scale-in">
@@ -155,6 +164,7 @@ export const UpcomingView: React.FC<UpcomingViewProps> = ({
             </button>
             <button
               type="submit"
+              disabled={saving}
               className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold"
             >
               Save Milestone
@@ -207,9 +217,9 @@ export const UpcomingView: React.FC<UpcomingViewProps> = ({
                   </div>
                 </div>
 
-                {item.linkUrl && (
+                {isHttpUrl(item.linkUrl) && (
                   <button
-                    onClick={() => window.open(item.linkUrl, "_blank")}
+                    onClick={() => window.open(item.linkUrl, "_blank", "noopener,noreferrer")}
                     className="p-2 rounded-xl bg-slate-800 hover:bg-slate-750 text-slate-300 hover:text-white border border-slate-700 transition-colors"
                     title="Open related link"
                   >
