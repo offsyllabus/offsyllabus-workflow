@@ -2,6 +2,7 @@ import React,{useEffect,useState,useCallback} from "react";
 import {LayoutDashboard,Link2,CalendarDays,CheckSquare,ClipboardList,NotebookPen,Users,Search,Plus,RefreshCw,ExternalLink,Pencil,Trash2,Copy,Check,Star,X} from "lucide-react";
 import type {Resource,TaskItem,UpcomingItem} from "./types";
 import type {Entry,Profile} from "./types/entries";
+import {profileForPath,profilePath} from "./utils/profileRoutes";
 import {request,getEntries} from "./services/workspaceOs";
 import {isHttpUrl,localDay,matchesDue} from "./utils/workspace";
 import "./workspace-os.css";
@@ -18,7 +19,7 @@ const textMatch=(q:string,...v:unknown[])=>v.map(x=>String(x??"")).join(" ").toL
 function dateLabel(d:string){if(!d)return "No date";if(d===day())return "Today";const dt=new Date(d+"T00:00:00");return Number.isNaN(dt.getTime())?d:dt.toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}
 const btn="os-btn";const primary="os-btn os-primary";
 export function App(){
- const [profile,setProfile]=useState<Profile>(()=>{try{return localStorage.getItem("os-profile")==="Amay"?"Amay":"Abhishek"}catch{return "Abhishek"}});
+ const [profile,setProfile]=useState<Profile>(()=>profileForPath(window.location.pathname));
  const founder=profile==="Amay";
  const [page,setPage]=useState<Page>("workspace"),[q,setQ]=useState(""),[filter,setFilter]=useState("all"),[owner,setOwner]=useState(profile==="Amay"?"all":"mine"),[reportDate,setReportDate]=useState(day);
  const [resources,setResources]=useState<Resource[]>([]),[tasks,setTasks]=useState<TaskItem[]>([]),[dates,setDates]=useState<UpcomingItem[]>([]),[entries,setEntries]=useState<Entry[]>([]);
@@ -34,7 +35,13 @@ export function App(){
    setLoading(false);
  },[]);
  useEffect(()=>{void refresh()},[refresh]);
- const switchProfile=(p:Profile)=>{setProfile(p);setPage("workspace");setOwner(p==="Amay"?"all":"mine");setQ("");setEditor(null);try{localStorage.setItem("os-profile",p)}catch{}};
+ const switchProfile=(p:Profile)=>{window.history.pushState(null,"",profilePath(p));setProfile(p);setPage("workspace");setOwner(p==="Amay"?"all":"mine");setQ("");setFilter("all");setEditor(null);};
+ useEffect(()=>{
+   if(window.location.pathname==="/")window.history.replaceState(null,"",profilePath(profileForPath("/"))+window.location.search+window.location.hash);
+   const onPop=()=>{const p=profileForPath(window.location.pathname);setProfile(p);setPage("workspace");setOwner(p==="Amay"?"all":"mine");setQ("");setFilter("all");setEditor(null)};
+   window.addEventListener("popstate",onPop);
+   return ()=>window.removeEventListener("popstate",onPop);
+ },[]);
  const go=(p:Page)=>{setPage(p);setQ("");setFilter("all");setMessage("")};
  const mutate=async(action:()=>Promise<unknown>,close=false)=>{if(busy)return;setBusy(true);setMessage("");setError("");try{await action();if(close)setEditor(null);setMessage("Saved to workspace");await refresh()}catch(e){setError(e instanceof Error?e.message:"Save failed")}finally{setBusy(false)}};
  const remove=(path:string)=>{if(window.confirm("Delete this item? This cannot be undone."))void mutate(()=>request(path,"DELETE"),true)};
