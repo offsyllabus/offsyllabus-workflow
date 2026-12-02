@@ -7,8 +7,8 @@ interface NavbarProps {
   onSelectUser: (name: string) => void;
   onOpenAddModal: () => void;
   onOpenSearchModal: () => void;
-  onReseed: () => void;
-  isReseeding?: boolean;
+  onRefresh: () => void;
+  isRefreshing?: boolean;
   totalResourcesCount: number;
 }
 
@@ -17,8 +17,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSelectUser,
   onOpenAddModal,
   onOpenSearchModal,
-  onReseed,
-  isReseeding,
+  onRefresh,
+  isRefreshing,
   totalResourcesCount,
 }) => {
   const currentMember = TEAM_MEMBERS.find((m) => m.name === currentUser) || TEAM_MEMBERS[0];
@@ -67,14 +67,14 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Right: Actions & User Context */}
       <div className="flex items-center gap-2 sm:gap-3">
-        {/* Reset / Reseed Demo Data Button */}
+        {/* Refresh Workspace Button */}
         <button
-          onClick={onReseed}
-          disabled={isReseeding}
-          title="Reset / Pre-seed OffSyllabus Data"
+          onClick={onRefresh}
+          disabled={isRefreshing}
+          title="Refresh workspace data"
           className="p-2 text-slate-400 hover:text-indigo-300 hover:bg-slate-850 rounded-lg border border-transparent hover:border-slate-800 transition-colors"
         >
-          <RefreshCw className={`w-4 h-4 ${isReseeding ? "animate-spin text-indigo-400" : ""}`} />
+          <RefreshCw className={`w-4 h-4 ${isRefreshing ? "animate-spin text-indigo-400" : ""}`} />
         </button>
 
         {/* User Switcher Dropdown */}

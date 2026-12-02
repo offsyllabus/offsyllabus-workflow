@@ -162,6 +162,4 @@ export async function universalSearch(query: string): Promise<UniversalSearchRes
   return res.json();
 }
 
-export async function reseedDatabase(): Promise<void> {
-  await fetch(`${API_BASE}/seed`, { method: "POST" });
-}
+

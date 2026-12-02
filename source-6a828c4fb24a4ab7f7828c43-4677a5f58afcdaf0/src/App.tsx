@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
+import { isHttpUrl } from "./utils/workspace";
 import { Navbar } from "./components/Navbar";
 import { Sidebar } from "./components/Sidebar";
 import { DashboardView } from "./components/DashboardView";
@@ -32,8 +33,7 @@ import {
   fetchUpcoming,
   createUpcoming,
   fetchActivities,
-  fetchCustomCategories,
-  reseedDatabase
+  fetchCustomCategories
 } from "./services/api";
 
 export const App: React.FC = () => {
@@ -47,7 +47,7 @@ export const App: React.FC = () => {
   const [activities, setActivities] = useState<ActivityItem[]>([]);
   const [customCategories, setCustomCategories] = useState<CustomCategory[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [isReseeding, setIsReseeding] = useState(false);
+  const [loadError, setLoadError] = useState("");
 
   // Modals & Drawers state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -67,12 +67,13 @@ export const App: React.FC = () => {
   const loadAllData = useCallback(async () => {
     try {
       setIsLoading(true);
+      setLoadError("");
       const [resList, taskList, upcomingList, actList, catList] = await Promise.all([
         fetchResources(),
-        fetchTasks().catch(() => []),
-        fetchUpcoming().catch(() => []),
-        fetchActivities().catch(() => []),
-        fetchCustomCategories().catch(() => []),
+        fetchTasks(),
+        fetchUpcoming(),
+        fetchActivities(),
+        fetchCustomCategories(),
       ]);
 
       setResources(resList);
@@ -82,6 +83,7 @@ export const App: React.FC = () => {
       setCustomCategories(catList);
     } catch (err) {
       console.error("Error loading application data:", err);
+      setLoadError("Could not refresh workspace data. Previous data has been kept. Try refreshing again.");
     } finally {
       setIsLoading(false);
     }
@@ -111,6 +113,7 @@ export const App: React.FC = () => {
   // Action: Open Resource link in new tab and record usage timestamp
   const handleOpenResource = async (resource: Resource) => {
     // 1. Open destination URL in a new browser tab
+    if (!isHttpUrl(resource.url)) { showToast("Invalid resource URL"); return; }
     window.open(resource.url, "_blank", "noopener,noreferrer");
 
     // 2. Optimistic local update
@@ -242,22 +245,6 @@ export const App: React.FC = () => {
     showToast("Important date added to timeline");
   };
 
-  // Action: Reseed Database
-  const handleReseed = async () => {
-    if (confirm("Reset and reload all default OffSyllabus team links, tasks, and deadlines?")) {
-      setIsReseeding(true);
-      try {
-        await reseedDatabase();
-        await loadAllData();
-        showToast("OffSyllabus workspace data re-seeded successfully!");
-      } catch (e: any) {
-        showToast("Failed to reseed database");
-      } finally {
-        setIsReseeding(false);
-      }
-    }
-  };
-
   // Helper to map department / category sections from sidebar
   const getCategoryFilterForSection = (sec: ActiveNavSection): string | undefined => {
     switch (sec) {
@@ -290,8 +277,8 @@ export const App: React.FC = () => {
           setIsAddModalOpen(true);
         }}
         onOpenSearchModal={() => setIsSearchModalOpen(true)}
-        onReseed={handleReseed}
-        isReseeding={isReseeding}
+        onRefresh={loadAllData}
+        isRefreshing={isLoading}
         totalResourcesCount={resources.length}
       />
 
@@ -309,6 +296,8 @@ export const App: React.FC = () => {
         {/* Dynamic Workspace Main View */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <div className="max-w-7xl mx-auto">
+            {loadError && <div role="alert" className="mb-4 rounded-xl border border-rose-500/40 p-3 text-rose-300">{loadError} <button className="underline" onClick={loadAllData}>Retry</button></div>}
+            {isLoading && <p role="status" className="mb-3 text-xs text-slate-400">Refreshing workspace…</p>}
             {/* 1. Dashboard View */}
             {activeSection === "dashboard" && (
               <DashboardView
@@ -377,16 +366,17 @@ export const App: React.FC = () => {
             {/* 4. Team Tasks View */}
             {activeSection === "tasks" && (
               <TeamTasksView
+                currentUser={currentUser}
                 tasks={tasks}
                 resources={resources}
                 onAddTask={handleAddTask}
                 onUpdateTask={async (id, data) => {
-                  await updateTask(id, data);
-                  loadAllData();
+                  const updated = await updateTask(id, data);
+                  setTasks(prev => prev.map(t => t.id === id ? updated : t));
                 }}
                 onDeleteTask={async (id) => {
                   await deleteTask(id);
-                  loadAllData();
+                  setTasks(prev => prev.filter(t => t.id !== id));
                 }}
               />
             )}

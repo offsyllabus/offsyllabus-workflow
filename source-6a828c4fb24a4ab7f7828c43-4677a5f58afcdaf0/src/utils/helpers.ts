@@ -78,7 +78,7 @@ export function formatRelativeTime(dateString?: string | null): string {
 export function formatDisplayDate(dateStr: string): string {
   if (!dateStr) return "";
   try {
-    const d = new Date(dateStr);
+    const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr + 'T00:00:00' : dateStr);
     return d.toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" });
   } catch {
     return dateStr;
@@ -88,7 +88,8 @@ export function formatDisplayDate(dateStr: string): string {
 export function getDeadlineUrgency(dateStr: string): { label: string; color: string; isPast: boolean } {
   if (!dateStr) return { label: "", color: "", isPast: false };
   try {
-    const target = new Date(dateStr);
+    const target = new Date(/^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr + 'T00:00:00' : dateStr);
+    if (Number.isNaN(target.getTime())) return { label: dateStr, color: "text-slate-400", isPast: false };
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     target.setHours(0, 0, 0, 0);
