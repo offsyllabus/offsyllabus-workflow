@@ -7,7 +7,7 @@ const ddl="CREATE TABLE IF NOT EXISTS workspace_entries_v1 (id TEXT PRIMARY KEY,
 const select="SELECT id,kind,author,work_date AS date,title,content,status,created_at AS createdAt,updated_at AS updatedAt FROM "+table;
 const valid=(v:unknown,max:number)=>typeof v==="string"&&v.trim().length>0&&v.length<=max;
 export async function entriesApi(req:Request,db:Database,path:string):Promise<Response>{
- const method=req.method,match=path.match(/^\/api\/entries\/([A-Za-z0-9_-]+)(?:\/(submit|review))?$/);
+ const method=req.method,match=path.match(/^\/api\/entries\/([A-Za-z0-9_-]+)(?:\/(submit|review|append))?$/);
  if(path!=="/api/entries"&&!match)return error("Endpoint not found",404);
  try{
  const exists=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").bind(table).first();
@@ -16,7 +16,7 @@ export async function entriesApi(req:Request,db:Database,path:string):Promise<Re
    return reply((await db.prepare(select+" ORDER BY work_date DESC, updated_at DESC").all()).results);
  }
  let data:Record<string,unknown>={};
- if((method==="POST"&&!match?.[2])||method==="PUT"){try{const x=await req.json();if(!x||typeof x!=="object"||Array.isArray(x))return error("Invalid body");data=x as Record<string,unknown>}catch{return error("Invalid JSON")}}
+ if((method==="POST"&&(!match?.[2]||match[2]==="append"))||method==="PUT"){try{const x=await req.json();if(!x||typeof x!=="object"||Array.isArray(x))return error("Invalid body");data=x as Record<string,unknown>}catch{return error("Invalid JSON")}}
  if(path==="/api/entries"&&method==="POST"){
    const {kind,author,date,title,content}=data;
    if((kind!=="report"&&kind!=="note")||(author!=="Abhishek"&&author!=="Amay")||!isDateOnly(date)||!valid(title,250)||!valid(content,20000))return error("Invalid entry");
@@ -33,7 +33,13 @@ export async function entriesApi(req:Request,db:Database,path:string):Promise<Re
  const id=match[1],action=match[2],row=await db.prepare(select+" WHERE id=?").bind(id).first<Record<string,unknown>>();
  if(!row)return error("Entry not found",404);
  const stamp=new Date().toISOString();
- if(action&&method==="POST"){
+ if(action==="append"&&method==="POST"){
+   if(row.kind!=="report"||!valid(data.content,20000))return error("Valid daily tasks are required");
+   const addition=String(data.content).trim();
+   // Atomic append: preserve every previously saved line, even if another device has added tasks.
+   const updated=await db.prepare("UPDATE "+table+" SET content=content || char(10) || ?,status=\'draft\',updated_at=? WHERE id=? AND length(content)+1+length(?)<=20000 RETURNING id").bind(addition,stamp,id,addition).first();
+   if(!updated)return error("Daily report exceeds the 20,000-character limit",400);
+ }else if(action&&method==="POST"){
    if(row.kind!=="report"||(action==="submit"?row.status!=="draft":row.status!=="submitted"))return error("Invalid report state",409);
    await db.prepare("UPDATE "+table+" SET status=?,updated_at=? WHERE id=?").bind(action==="submit"?"submitted":"reviewed",stamp,id).run();
  }else if(!action&&method==="PUT"){
