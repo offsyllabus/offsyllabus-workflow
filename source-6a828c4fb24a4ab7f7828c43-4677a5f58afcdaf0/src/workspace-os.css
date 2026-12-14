@@ -30,3 +30,5 @@ body{margin:0;background:#080c1c;color:#eaf0fa}button{cursor:pointer}button:disa
 @media(max-width:370px){.os-main{padding:10px 8px 24px}.os-brand span{font-size:8px}.os-metric .os-tile{display:none}.os-panel-head .os-primary{width:100%}.os-panel-head .os-grow{flex:1}.os-entry-row{gap:5px;padding:6px}.os-row .os-link-icon{display:none}}
 
 .os-report-actions{margin:0;gap:6px}.os-report-actions .os-btn{min-height:36px}.os-paste textarea{min-height:115px}.os-paste .os-muted{margin-bottom:8px}@media(max-width:800px){.os-report-actions{width:100%;margin-top:4px}.os-report-actions .os-btn{flex:1 1 auto;min-height:44px}}
+
+.os-modal:has(.os-report-editor){width:min(640px,100%)}.os-modal .os-entry-select{width:17px;height:17px;flex-shrink:0;margin:9px 0 0;padding:0;accent-color:#805cf0}.os-bulk-actions{gap:7px}.os-bulk-actions .os-btn{min-height:34px}.os-paste label{margin:8px 0}@media(max-width:800px){.os-modal:has(.os-report-editor){width:100%}.os-bulk-actions .os-btn{min-height:44px}}
