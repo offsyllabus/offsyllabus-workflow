@@ -5,7 +5,7 @@ import type {Entry,Profile} from "./types/entries";
 import {profileForPath,profilePath} from "./utils/profileRoutes";
 import {request,getEntries} from "./services/workspaceOs";
 import {isHttpUrl,localDay,matchesDue} from "./utils/workspace";
-import {parseReportItems,reportSummary,itemLabels} from "./utils/reportItems";
+import {parseReportItems,reportSummary,itemLabels,readDailyTaskImport} from "./utils/reportItems";
 import {WorkUpdateEditor} from "./components/WorkUpdateEditor";
 import "./workspace-os.css";
 type Page="workspace"|"links"|"tasks"|"dates"|"updates"|"notes"|"team";
@@ -25,6 +25,7 @@ export function App(){
  const founder=profile==="Amay";
  const [page,setPage]=useState<Page>("workspace"),[q,setQ]=useState(""),[filter,setFilter]=useState("all"),[owner,setOwner]=useState(profile==="Amay"?"all":"mine"),[reportDate,setReportDate]=useState(day);
  const [resources,setResources]=useState<Resource[]>([]),[tasks,setTasks]=useState<TaskItem[]>([]),[dates,setDates]=useState<UpcomingItem[]>([]),[entries,setEntries]=useState<Entry[]>([]);
+ const [entriesReady,setEntriesReady]=useState(false);
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(""),[message,setMessage]=useState(""),[editor,setEditor]=useState<Editor|null>(null),[copied,setCopied]=useState("");
  const refresh=useCallback(async()=>{
    setLoading(true);setError("");
@@ -32,7 +33,7 @@ export function App(){
    if(rs[0].status==="fulfilled")setResources(rs[0].value);
    if(rs[1].status==="fulfilled")setTasks(rs[1].value);
    if(rs[2].status==="fulfilled")setDates(rs[2].value);
-   if(rs[3].status==="fulfilled")setEntries(rs[3].value);
+   if(rs[3].status==="fulfilled"){setEntries(rs[3].value);setEntriesReady(true)}else setEntriesReady(false);
    const errors=rs.filter(r=>r.status==="rejected");if(errors.length){const first=errors[0];setError("Some workspace data could not load. Existing data has been kept in this view. "+(first.status==="rejected"&&first.reason instanceof Error?first.reason.message:"Retry refresh."));}
    setLoading(false);
  },[]);
@@ -68,6 +69,18 @@ export function App(){
  const pending=reports.filter(r=>r.status==="submitted").length,open=tasks.filter(t=>t.status!=="completed"&&(founder||t.assignee===profile)).length;
  const currentReport=reports.find(r=>r.date===reportDate&&r.author==="Abhishek");
  const addDailyTasks=()=>{setError("");if(!currentReport){newEditor("report");return}setEditor({kind:"report",id:currentReport.id,append:true,values:{title:currentReport.title,date:currentReport.date,content:""}})};
+ useEffect(()=>{
+   if(loading||!entriesReady||founder||!window.location.hash.includes("daily-import="))return;
+   try{
+     const imported=readDailyTaskImport(window.location.hash);
+     if(!imported)return;
+     const existing=entries.find(r=>r.kind==="report"&&r.author==="Abhishek"&&r.date===imported.date);
+     setReportDate(imported.date);
+     setEditor({kind:"report",...(existing?{id:existing.id,append:true}:{}),values:{title:existing?.title||"Today's work update",date:imported.date,content:imported.content}});
+     setMessage("Tasks imported for review. Choose Add tasks to save.");
+   }catch(e){setError(e instanceof Error?e.message:"Invalid daily task import")}
+   finally{window.history.replaceState(null,"",window.location.pathname+window.location.search)}
+ },[loading,entriesReady,founder,entries]);
  const panel=(title:string,sub:string,Icon:typeof LayoutDashboard,action:React.ReactNode,content:React.ReactNode,cls="")=><section className={"os-panel "+cls}><header className="os-panel-head"><span className="os-tile"><Icon size={21}/></span><div className="os-grow"><h2>{title}</h2><p>{sub}</p></div>{action}</header>{content}</section>;
  const add=(kind:Kind,label:string)=><button disabled={busy||loading} className={primary} onClick={()=>newEditor(kind)}><Plus size={15}/>{label}</button>;
  const empty=(label:string)=><p className="os-empty">{loading?"Loading workspace…":label}</p>;
